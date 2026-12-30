@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kardex a Formato 13.1</title>
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <main>
+    <h1>Kardex a Formato 13.1</h1>
+    <p>Sube el reporte de kardex y el Excel convertido se descargará solo. Se exportan las series BB01 y FF01.</p>
+    <label class="boton">
+      Ingresar archivo Excel
+      <input type="file" id="archivo" accept=".xlsx,.xlsm">
+    </label>
+    <progress id="barra" max="100" value="0" aria-label="Avance" hidden></progress>
+    <p id="estado" role="status"></p>
+  </main>
+  <script>
+    const archivo = document.getElementById("archivo");
+    const barra = document.getElementById("barra");
+    const estado = document.getElementById("estado");
+
+    function terminar(mensaje, error = false) {
+      estado.textContent = mensaje;
+      estado.className = error ? "error" : "";
+      archivo.disabled = false;
+      archivo.value = "";
+    }
+
+    function descargar(blob, nombre) {
+      const enlace = document.createElement("a");
+      enlace.href = URL.createObjectURL(blob);
+      enlace.download = nombre;
+      enlace.click();
+      setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+    }
+
+    archivo.addEventListener("change", () => {
+      const file = archivo.files[0];
+      if (!file) return;
+      if (file.size > 4 * 1024 * 1024) return terminar("El archivo supera los 4 MB.", true);
+
+      archivo.disabled = true;
+      barra.hidden = false;
+      barra.value = 0;
+      estado.className = "";
+      estado.textContent = "Convirtiendo " + file.name;
+
+      // Avanza hasta 90 mientras el servidor trabaja
+      const reloj = setInterval(() => { barra.value += (90 - barra.value) * 0.1; }, 150);
+      const fallar = (mensaje) => { clearInterval(reloj); barra.hidden = true; terminar(mensaje, true); };
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/convertir");
+      xhr.responseType = "blob";
+      xhr.timeout = 60000;
+      xhr.onload = async () => {
+        if (xhr.status !== 200) {
+          const texto = xhr.getResponseHeader("Content-Type")?.startsWith("text/plain")
+            ? await xhr.response.text() : "El servidor no respondió bien (" + xhr.status + ").";
+          return fallar(texto);
+        }
+        clearInterval(reloj);
+        barra.value = 100;
+        const nombre = file.name.replace(/\.[^.]+$/, "") + "_formato_final.xls";
+        setTimeout(() => { descargar(xhr.response, nombre); terminar("Descargado: " + nombre); }, 400);
+      };
+      xhr.onerror = xhr.ontimeout = () => fallar("Sin conexión con el servidor. Intenta otra vez.");
+      xhr.send(file);
+    });
+  </script>
+</body>
+</html>
